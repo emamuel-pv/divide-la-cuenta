@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Divide la cuenta</title>
+<meta name="claude:search" content="App para dividir la cuenta de un restaurante: tomas una foto de la factura, la app lee los platos y precios, eliges cuántas cuentas habrá y cada persona marca sus platos, bebidas y postres, o todo se divide en partes iguales. La propina y los impuestos se reparten y al final ves cuánto paga cada uno. Parece un tiquete de papel sobre un fondo rojo tomate; también sirve como calculadora de cuenta dividida o split bill.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d9432b,#3a120b);--paper:light-dark(#fffdf8,#1e1a17);--ink:light-dark(#1b1410,#f4ece4);--mut:light-dark(#6f625a,#b3a59b);--line:light-dark(#e6ddd3,#3b332d);--acc:#f2b631;--red:light-dark(#c2381f,#ff7a5c);--sel:light-dark(#fff1cc,#4a3a12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header{max-width:620px;margin:0 auto;padding:28px 16px 10px;color:#fff}
+h1{font-size:clamp(32px,8vw,46px);line-height:1.05;margin:0;font-weight:800}
+header p{margin:6px 0 0;opacity:.9}
+.steps{display:flex;gap:6px;margin-top:16px}
+.steps span{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.3)}
+.steps span.on{background:var(--acc)}
+main{max-width:620px;margin:0 auto;padding:8px 16px 48px}
+.ticket{background:var(--paper);border-radius:6px 6px 0 0;padding:22px 18px 28px;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.25);
+ --m:radial-gradient(circle 9px at 50% 100%,#0000 98%,#000) bottom/22px 18px repeat-x,linear-gradient(#000,#000) top/100% calc(100% - 17px) no-repeat;-webkit-mask:var(--m);mask:var(--m)}
+h2{font-size:26px;line-height:1.1;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 18px}
+.mono{font-family:"Space Mono",ui-monospace,monospace}
+button,.btn{font:700 16px Archivo,sans-serif;min-height:48px;padding:10px 18px;border-radius:10px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button.small{min-height:44px;padding:6px 12px;font-size:15px}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+input,select{font:16px Archivo,sans-serif;color:var(--ink);background:var(--paper);border:1.5px solid var(--line);border-radius:8px;padding:10px;min-height:44px;width:100%}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.nav{display:flex;gap:10px;margin-top:22px}
+.nav button{flex:1}
+.drop{display:grid;place-items:center;text-align:center;gap:8px;border:2.5px dashed var(--line);border-radius:14px;padding:34px 16px;cursor:pointer}
+.drop b{font-size:20px}
+.drop svg{width:64px;height:64px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.gal{display:grid;place-items:center;min-height:48px;margin-top:10px;border:2px solid var(--ink);border-radius:10px;font-weight:700;cursor:pointer;text-align:center;padding:8px}
+.gal input{position:absolute;opacity:0;width:1px;height:1px}
+.seg.mode{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:20px}
+.mode small{display:block;font-weight:500;font-size:13px;opacity:.8}
+.each{text-align:center;border-top:2px dashed var(--line);border-bottom:2px dashed var(--line);padding:20px 0;margin-bottom:12px}
+.each b{display:block;font-size:clamp(34px,11vw,54px);line-height:1.15;color:var(--red)}
+.or{text-align:center;color:var(--mut);margin:14px 0}
+.msg{padding:12px 14px;border-radius:10px;background:var(--sel);margin:12px 0}
+.err{background:light-dark(#fde3dc,#4a1a10);color:var(--red)}
+.thumb{max-width:100%;max-height:220px;border-radius:8px;display:block;margin:0 auto 12px}
+.items{display:grid;gap:8px}
+.it{display:grid;grid-template-columns:minmax(0,1fr) 110px 44px;gap:6px;align-items:center;padding-bottom:8px;border-bottom:1px dashed var(--line)}
+.it select{grid-column:1/2}
+.it .del{grid-column:3;grid-row:1;min-height:44px;padding:0;border:0;background:transparent;color:var(--mut);font-size:22px}
+.it input.p{text-align:right}
+.tot{display:flex;justify-content:space-between;font-weight:700;padding:12px 0 0;font-size:18px}
+.stepper{display:flex;align-items:center;justify-content:center;gap:24px;margin:10px 0 20px}
+.stepper button{width:64px;height:64px;font-size:30px;border-radius:50%;padding:0}
+.stepper output{font:700 64px/1 "Space Mono",monospace;min-width:80px;text-align:center}
+.names{display:grid;gap:8px}
+.cat{margin:18px 0 8px;font-weight:800;font-size:18px;display:flex;justify-content:space-between}
+.cat small{font-weight:500;color:var(--mut);font-size:14px}
+.pick{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;color:var(--ink);border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-weight:500}
+.pick .ck{width:24px;height:24px;border-radius:6px;border:2px solid var(--mut);display:grid;place-items:center;font-size:16px;color:var(--ink)}
+.pick.on{background:var(--sel);border-color:var(--acc)}
+.pick.on .ck{background:var(--acc);border-color:var(--acc)}
+.pick .who{display:block;font-size:13px;color:var(--mut)}
+.pick .pr{font-family:"Space Mono",monospace;font-weight:700}
+.person{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.av{width:48px;height:48px;border-radius:50%;background:var(--acc);color:#1b1410;display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
+.bar{position:sticky;bottom:0;background:var(--paper);padding:12px 0 4px;border-top:2px dashed var(--line);margin-top:12px;display:flex;justify-content:space-between;font-weight:700}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 14px}
+.seg label{display:grid;place-items:center;text-align:center;min-height:48px;border:1.5px solid var(--line);border-radius:10px;cursor:pointer;font-weight:700;padding:6px}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg label:has(input:checked){background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chips button{min-height:44px;padding:6px 14px;background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.chips button.on{background:var(--acc);border-color:var(--acc);color:#1b1410}
+.sum{border-top:2px dashed var(--line);padding:14px 0}
+.sum h3{margin:0;font-size:20px;display:flex;justify-content:space-between;gap:10px}
+.sum h3 .mono{font-size:22px}
+.sum ul{list-style:none;padding:0;margin:6px 0 0;color:var(--mut);font-size:15px}
+.sum li{display:flex;justify-content:space-between;gap:10px}
+.grand{background:var(--ink);color:var(--paper);border-radius:10px;padding:14px;display:flex;justify-content:space-between;font-weight:800;font-size:18px;margin-top:8px}
+label.f{display:block;font-weight:700;margin:12px 0 4px}
+.spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:s 1s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes s{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+footer{max-width:620px;margin:0 auto;padding:0 16px 30px;color:rgba(255,255,255,.8);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Divide la cuenta</h1>
+  <p>Foto de la factura, cada quien marca lo suyo y listo.</p>
+  <div class="steps" id="steps"></div>
+</header>
+<main><div class="ticket" id="app"><p>Cargando…</p></div></main>
+<footer>Revisa siempre los montos que leyó la foto antes de pagar.</footer>
+<script>
+{
+const CATS={plato:'Platos',bebida:'Bebidas',postre:'Postres',otro:'Otros'};
+const SAMPLE={moneda:'COP',propina:0,impuestos:0,items:[
+ {nombre:'Bandeja paisa',cantidad:1,precioUnitario:38000,categoria:'plato'},
+ {nombre:'Ajiaco santafereño',cantidad:1,precioUnitario:32000,categoria:'plato'},
+ {nombre:'Churrasco',cantidad:1,precioUnitario:45000,categoria:'plato'},
+ {nombre:'Patacones con hogao',cantidad:1,precioUnitario:16000,categoria:'plato'},
+ {nombre:'Limonada de coco',cantidad:2,precioUnitario:12000,categoria:'bebida'},
+ {nombre:'Cerveza',cantidad:3,precioUnitario:9000,categoria:'bebida'},
+ {nombre:'Postre de natas',cantidad:1,precioUnitario:14000,categoria:'postre'},
+ {nombre:'Tres leches',cantidad:1,precioUnitario:13000,categoria:'postre'}]};
+
+let S;
+const fresh=()=>({step:'foto',mode:'items',cur:'COP',items:[],n:2,names:[],assign:{},p:0,tipMode:'pct',tipPct:10,tipAmt:0,tipSplit:'prop',tax:0,uid:1,note:''});
+const app=document.getElementById('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let sample=null,thumb='',busy=false,busyMsg='',errMsg='';
+// Dentro de claude.ai la foto la lee Claude; en cualquier otra web se lee en el propio navegador.
+const inClaude=!!window.claude?.use;
+const equal=()=>S.mode==='igual';
+
+const fmt=n=>{try{return new Intl.NumberFormat('es-CO',{style:'currency',currency:S.cur,maximumFractionDigits:S.cur==='COP'?0:2}).format(n)}catch{return '$'+Math.round(n).toLocaleString('es-CO')}};
+const num=v=>{const s=String(v).replace(/[^\d.,-]/g,'');if(!s)return 0;
+ // 38.000 o 38,000 = miles; 12,50 o 12.50 = decimales
+ const m=s.match(/[.,](\d+)$/);if(m&&m[1].length!==3)return parseFloat(s.slice(0,m.index).replace(/[.,]/g,'')+'.'+m[1])||0;
+ return parseFloat(s.replace(/[.,]/g,''))||0};
+const name=i=>(S.names[i]||'').trim()||'Cuenta '+(i+1);
+const initial=i=>{const t=name(i);return /^Cuenta \d+$/.test(t)?String(i+1):t[0].toUpperCase()};
+const subtotal=()=>S.items.reduce((a,x)=>a+x.price,0);
+
+function setItems(list){
+ Object.assign(S,{items:[],assign:{},tax:0,tipMode:'pct',tipPct:10,tipAmt:0,note:''});
+ for(const it of list||[]){const q=Math.max(1,Math.round(+it.cantidad||1));const price=+it.precioUnitario||0;
+  const cat=CATS[it.categoria]?it.categoria:'otro';
+  for(let k=0;k<q;k++)S.items.push({id:S.uid++,name:String(it.nombre||'Ítem')+(q>1?` (${k+1}/${q})`:''),price,cat})}
+}
+
+const steps=()=>['foto','items','cuentas',...(equal()?[]:['persona']),'propina','resumen'];
+function render(){
+ const L=steps(),si=L.indexOf(S.step);
+ document.getElementById('steps').innerHTML=L.map((_,i)=>`<span class="${i<=si?'on':''}"></span>`).join('');
+ app.innerHTML=V[S.step]();
+ save();
+}
+const go=s=>{S.step=s;errMsg='';render();scrollTo({top:0})};
+
+const V={
+foto:()=>`
+ <h2>1. La factura</h2>
+ <p class="sub">Toma una foto o súbela desde tu galería. ${inClaude?'Claude lee los platos y los precios.':'Los platos y precios se leen aquí mismo: la foto no sale de tu dispositivo.'}</p>
+ ${thumb?`<img class="thumb" src="${thumb}" alt="Foto de la factura">`:''}
+ ${busy?`<div class="msg" role="status"><span class="spin"></span><span id="busy">${esc(busyMsg||'Leyendo la factura…')}</span></div>`:''}
+ ${errMsg?`<div class="msg err" role="alert">${esc(errMsg)}</div>`:''}
+ <label class="drop" id="drop">
+  <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><path d="M14 6h36v52l-6-4-6 4-6-4-6 4-6-4-6 4z"/><path d="M22 18h20M22 26h20M22 34h12M38 34h4M22 42h20"/></svg>
+  <b>Tomar foto de la factura</b>
+  <input type="file" id="file" data-file accept="image/*" capture="environment" ${busy?'disabled':''}>
+ </label>
+ <label class="gal">Elegir una imagen de la galería<input type="file" id="file2" data-file accept="image/*" ${busy?'disabled':''}></label>
+ <p class="or">o</p>
+ <div class="row"><button class="ghost" data-a="manual">Escribir a mano</button><button class="ghost" data-a="demo">Probar con un ejemplo</button></div>`,
+
+items:()=>`
+ <h2>2. Revisa la factura</h2>
+ <p class="sub">Corrige lo que se haya leído mal. Cada unidad sale aparte para que se pueda repartir.</p>
+ ${S.note?`<div class="msg">${esc(S.note)}</div>`:''}
+ <div class="items">${S.items.map(x=>`
+  <div class="it" data-id="${x.id}">
+   <input aria-label="Nombre" value="${esc(x.name)}" data-f="name">
+   <input aria-label="Precio" class="p mono" inputmode="decimal" value="${x.price}" data-f="price">
+   <button class="del" data-a="del" aria-label="Quitar ${esc(x.name)}">✕</button>
+   <select aria-label="Categoría" data-f="cat">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===x.cat?'selected':''}>${v}</option>`).join('')}</select>
+  </div>`).join('')||'<p class="sub">Todavía no hay nada. Agrega los ítems.</p>'}</div>
+ <div class="row" style="margin-top:12px"><button class="ghost small" data-a="add">+ Agregar ítem</button></div>
+ <label class="f" for="tax">Impuestos aparte (si la factura los suma al final)</label>
+ <input id="tax" class="mono" inputmode="decimal" value="${S.tax||''}" placeholder="0" data-g="tax">
+ <div class="tot"><span>Subtotal</span><span class="mono" id="st">${fmt(subtotal())}</span></div>
+ <div class="nav"><button class="ghost" data-go="foto">Atrás</button><button data-go="cuentas" ${S.items.length?'':'disabled'}>Siguiente</button></div>`,
+
+cuentas:()=>`
+ <h2>3. ¿Entre cuántas cuentas?</h2>
+ <p class="sub">Elige cómo dividir. Los nombres son opcionales.</p>
+ <div class="seg mode" role="radiogroup" aria-label="Cómo dividir">
+  <label><input type="radio" name="md" value="items" ${equal()?'':'checked'}><span>Cada quien lo suyo<small>Se eligen los platos</small></span></label>
+  <label><input type="radio" name="md" value="igual" ${equal()?'checked':''}><span>Partes iguales<small>Sin elegir platos</small></span></label>
+ </div>
+ <div class="stepper"><button class="ghost" data-a="minus" aria-label="Una cuenta menos">−</button><output>${S.n}</output><button class="ghost" data-a="plus" aria-label="Una cuenta más">+</button></div>
+ <div class="names">${Array.from({length:S.n},(_,i)=>`<input aria-label="Nombre de la cuenta ${i+1}" placeholder="Cuenta ${i+1}" value="${esc(S.names[i]||'')}" data-name="${i}">`).join('')}</div>
+ <div class="nav"><button class="ghost" data-go="items">Atrás</button><button data-a="start">${equal()?'Ir a la propina':'Empezar a repartir'}</button></div>`,
+
+persona:()=>{
+ const i=S.p,mine=S.items.filter(x=>(S.assign[x.id]||[]).includes(i));
+ const tot=mine.reduce((a,x)=>a+x.price/S.assign[x.id].length,0);
+ const free=S.items.filter(x=>!(S.assign[x.id]||[]).length).length;
+ const groups=Object.keys(CATS).map(c=>[c,S.items.filter(x=>x.cat===c)]).filter(g=>g[1].length);
+ return `
+ <div class="person"><div class="av">${esc(initial(i))}</div><div><h2 style="margin:0">${esc(name(i))}</h2><span class="sub">Cuenta ${i+1} de ${S.n}</span></div></div>
+ <p class="sub" style="margin-top:8px">¿Qué platos, bebidas y postres consumió? Si dos o más marcan lo mismo, se divide entre ellos.</p>
+ ${groups.map(([c,l])=>`<div class="cat">${CATS[c]}<small>${l.filter(x=>(S.assign[x.id]||[]).includes(i)).length} elegidos</small></div>
+  ${l.map(x=>{const a=S.assign[x.id]||[],on=a.includes(i),oth=a.filter(j=>j!==i);
+   return `<button class="pick ${on?'on':''}" data-pick="${x.id}" aria-pressed="${on}"><span class="ck">${on?'✓':''}</span>
+    <span>${esc(x.name)}${oth.length?`<span class="who">${on?'Compartido con':'Ya lo marcó'} ${esc(oth.map(name).join(', '))}</span>`:''}</span>
+    <span class="pr">${fmt(on?x.price/a.length:x.price)}</span></button>`}).join('')}`).join('')}
+ <div class="bar"><span>${esc(name(i))} lleva</span><span class="mono">${fmt(tot)}</span></div>
+ <p class="sub" style="margin:6px 0 0">${free?`Quedan ${free} ítem${free>1?'s':''} sin dueño.`:'Todo está asignado.'}</p>
+ <div class="nav"><button class="ghost" data-a="prev">Atrás</button><button data-a="next">${i<S.n-1?'Siguiente: '+esc(name(i+1)):'Ir a la propina'}</button></div>`},
+
+propina:()=>{
+ const free=equal()?[]:S.items.filter(x=>!(S.assign[x.id]||[]).length);
+ return `
+ <h2>${equal()?4:5}. Propina</h2>
+ <p class="sub">${equal()?'Elige cómo calcularla. También se divide en partes iguales.':'Elige cómo calcularla y cómo repartirla.'}</p>
+ ${free.length?`<div class="msg err">Hay ${free.length} ítem${free.length>1?'s':''} sin dueño (${esc(free.slice(0,3).map(x=>x.name).join(', '))}${free.length>3?'…':''}). <div class="row" style="margin-top:8px"><button class="small" data-a="splitfree">Dividirlos entre todos</button><button class="small ghost" data-a="back">Volver a repartir</button></div></div>`:''}
+ <div class="seg" role="radiogroup" aria-label="Tipo de propina">
+  ${[['pct','Porcentaje'],['fac','Valor fijo'],['no','Sin propina']].map(([k,v])=>`<label><input type="radio" name="tm" value="${k}" ${S.tipMode===k?'checked':''}>${v}</label>`).join('')}
+ </div>
+ ${S.tipMode==='pct'?`<div class="chips">${[0,5,10,15,20].filter(Boolean).map(p=>`<button data-pct="${p}" class="${S.tipPct===p?'on':''}">${p}%</button>`).join('')}</div>
+   <label class="f" for="pct">Otro porcentaje</label><input id="pct" class="mono" inputmode="decimal" value="${S.tipPct}" data-g="tipPct">`:''}
+ ${S.tipMode==='fac'?`<label class="f" for="amt">Valor de la propina</label><input id="amt" class="mono" inputmode="decimal" value="${S.tipAmt||''}" placeholder="0" data-g="tipAmt">`:''}
+ ${S.tipMode!=='no'&&!equal()?`<label class="f">¿Cómo se reparte?</label>
+  <div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+   <label><input type="radio" name="ts" value="prop" ${S.tipSplit==='prop'?'checked':''}>Según lo que consumió cada uno</label>
+   <label><input type="radio" name="ts" value="igual" ${S.tipSplit==='igual'?'checked':''}>En partes iguales</label>
+  </div>`:''}
+ <div class="tot"><span>Propina total</span><span class="mono" id="tipv">${fmt(tipTotal())}</span></div>
+ <div class="nav"><button class="ghost" data-a="back">Atrás</button><button data-go="resumen">Ver cuánto paga cada uno</button></div>`},
+
+resumen:()=>{
+ const R=calc();
+ const end=`<div class="grand"><span>Total de la mesa</span><span class="mono">${fmt(R.grand)}</span></div>
+ <div class="nav"><button class="ghost" data-go="propina">Atrás</button><button data-a="copy" id="copy">Copiar resumen</button></div>
+ <div class="row" style="margin-top:10px"><button class="ghost small" data-a="reset">Nueva cuenta</button></div>`;
+ if(equal()){const p=R.people[0],named=S.names.slice(0,S.n).some(x=>(x||'').trim());
+  return `
+ <h2>5. Cuánto paga cada uno</h2>
+ <p class="sub">Todo dividido en partes iguales entre ${S.n} cuenta${S.n>1?'s':''}.</p>
+ <div class="each">Cada uno paga<b class="mono">${fmt(p.total)}</b></div>
+ <div class="sum" style="border:0;padding-top:0"><ul>
+  <li><span>Consumo (${fmt(subtotal())} ÷${S.n})</span><span class="mono">${fmt(p.sub)}</span></li>
+  ${S.tax?`<li><span>Impuestos</span><span class="mono">${fmt(p.tax)}</span></li>`:''}
+  ${p.tip?`<li><span>Propina</span><span class="mono">${fmt(p.tip)}</span></li>`:''}</ul></div>
+ ${named?`<div class="sum"><ul>${R.people.map(q=>`<li><span>${esc(q.name)}</span><span class="mono">${fmt(q.total)}</span></li>`).join('')}</ul></div>`:''}
+ ${end}`}
+ return `
+ <h2>6. Cuánto paga cada uno</h2>
+ <p class="sub">Propina ${S.tipMode==='no'?'no incluida':S.tipSplit==='prop'?'repartida según el consumo':'repartida en partes iguales'}${S.tax?'; impuestos según el consumo':''}.</p>
+ ${R.people.map(p=>`<div class="sum"><h3><span>${esc(p.name)}</span><span class="mono">${fmt(p.total)}</span></h3>
+  <ul>${p.lines.map(l=>`<li><span>${esc(l.name)}${l.n>1?` ÷${l.n}`:''}</span><span class="mono">${fmt(l.v)}</span></li>`).join('')}
+  ${S.tax?`<li><span>Impuestos</span><span class="mono">${fmt(p.tax)}</span></li>`:''}
+  ${p.tip?`<li><span>Propina</span><span class="mono">${fmt(p.tip)}</span></li>`:''}</ul></div>`).join('')}
+ ${R.free?`<div class="msg err">Hay ${fmt(R.free)} en ítems sin dueño que no están en ninguna cuenta.</div>`:''}
+ ${end}`}
+};
+
+function tipTotal(){if(S.tipMode==='no')return 0;if(S.tipMode==='fac')return S.tipAmt||0;return subtotal()*(S.tipPct||0)/100}
+function calc(){
+ const st=subtotal(),tip=tipTotal();
+ if(equal()){const sub=st/S.n,tax=(S.tax||0)/S.n,t=tip/S.n;
+  return {people:Array.from({length:S.n},(_,i)=>({name:name(i),lines:[],sub,tax,tip:t,total:sub+tax+t})),free:0,grand:st+(S.tax||0)+tip}}
+ const people=Array.from({length:S.n},(_,i)=>{const lines=S.items.filter(x=>(S.assign[x.id]||[]).includes(i)).map(x=>({name:x.name,n:S.assign[x.id].length,v:x.price/S.assign[x.id].length}));
+  return {name:name(i),lines,sub:lines.reduce((a,l)=>a+l.v,0)}});
+ const assigned=people.reduce((a,p)=>a+p.sub,0);
+ for(const p of people){const share=assigned?p.sub/assigned:1/S.n;
+  p.tax=(S.tax||0)*(st?p.sub/st:0);
+  p.tip=S.tipSplit==='igual'?tip/S.n:tip*share;
+  p.total=p.sub+p.tax+p.tip}
+ return {people,free:st-assigned,grand:people.reduce((a,p)=>a+p.total,0)};
+}
+function summaryText(){const R=calc();
+ return [equal()?`Cuenta dividida en ${S.n} partes iguales`:'Cuenta dividida','',...R.people.map(p=>`${p.name}: ${fmt(p.total)}`),'',`Total: ${fmt(R.grand)}`+(S.tipMode!=='no'?` (incluye propina de ${fmt(tipTotal())})`:'')].join('\n')}
+
+/* Lectura en el navegador (fuera de claude.ai) con Tesseract */
+const near=(a,b)=>Math.abs(a-b)<=Math.max(1,b*.01);
+const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function guessCat(n){n=plain(n);
+ if(/pizza|sandwich|hamburguesa/.test(n))return 'plato';
+ if(/postre|tres leches|helado|brownie|flan\b|torta|cheesecake|\bpie\b|tiramisu|natilla|arroz con leche|volcan|gelato|waffle|oblea|merengon/.test(n))return 'postre';
+ if(/limonada|cerveza|gaseosa|\bjugo|\bagua\b|\bvino|coca.?cola|\bcola\b|\bte\b|\bcafe\b|\btinto\b|capuch|cappu|michelada|club colombia|aguila|poker|corona|sprite|malteada|batido|\bsoda|coctel|mojito|margarita|aguardiente|\bron\b|whisky|aromatica|refresco/.test(n))return 'bebida';
+ return 'plato'}
+function parseTicket(txt){
+ const END=/\$?\s*(\d{1,3}(?:[.,]\s?\d{3})+(?:[.,]\d{2})?|\d+[.,]\d{2}|\d{3,7})\s*[*A-Z]?\s*$/;
+ let tax=0,tip=0,total=0,cents=0;const items=[];
+ for(const raw of txt.split('\n')){
+  const l=raw.replace(/[|_~]+/g,' ').trim(),m=l.match(END);if(!m)continue;
+  const str=m[1].replace(/\s/g,''),v=num(str),p=plain(l);let rest=l.slice(0,m.index).trim();
+  if(!v||/[\d-]/.test(l[l.lastIndexOf(m[1])-1]||'')||/sub\s*-?\s*total|^base\b/.test(p))continue; // teléfonos y NIT no son precios
+  if(/total|a pagar/.test(p)){total=Math.max(total,v);continue}
+  if(/propina|servicio|\btip\b/.test(p)){tip=v;continue}
+  if(/\b(iva|impo\w*|impuestos?|inc|ico|tax)\b/.test(p)){tax+=v;continue}
+  if(/efectivo|cambio|tarjeta|recibido|\bnit\b|fecha|\bhora\b|\btel|\bcel|factura|\bmesa\b|meser|cajer|resoluc|autoriz|\bcalle\b|\bcll\b|\bcra\b|carrera|descuento|cufe|pedido|orden\b/.test(p))continue;
+  let unit=0;const m2=rest.match(END);if(m2){unit=num(m2[1].replace(/\s/g,''));rest=rest.slice(0,m2.index).trim()}
+  let q=1;const lead=rest.match(/^(\d{1,2})(?:[.,]0+)?\s*(?:x|un|und)?\.?\s+(?=\S)/i);if(lead){q=+lead[1]||1;rest=rest.slice(lead[0].length)}
+  if(unit&&unit<=v&&near(v/unit,Math.round(v/unit))&&v/unit<=50){q=Math.round(v/unit);rest=rest.replace(/\s+x?\s*\d{1,2}(?:[.,]0+)?$/i,'')}
+  const nm=rest.replace(/^\d{3,}\s+/,'').replace(/^[^\p{L}\d]+|[^\p{L}\d)]+$/gu,'');
+  if((nm.match(/\p{L}/gu)||[]).length<3)continue;
+  if(/[.,]\d{2}$/.test(str)&&v<1000)cents++;
+  items.push({nombre:nm,cantidad:q,precioUnitario:v/q,categoria:guessCat(nm)});
+ }
+ const sum=items.reduce((a,x)=>a+x.cantidad*x.precioUnitario,0);
+ // El impuesto solo cuenta si se suma aparte para llegar al total
+ if(tax&&!(total&&!near(sum,total)&&!near(sum+tip,total)&&(near(sum+tax,total)||near(sum+tax+tip,total))))tax=0;
+ const ok=!total||[sum,sum+tax,sum+tip,sum+tax+tip].some(x=>near(x,total));
+ return {moneda:/€|\beur\b/i.test(txt)?'EUR':items.length&&cents>items.length/2?'USD':'COP',items,impuestos:tax,propina:tip,mal:ok?0:total};
+}
+const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const loadTess=()=>window.Tesseract?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src=TESS;s.onload=ok;s.onerror=()=>{s.remove();no({message:'No se pudo cargar el lector. Revisa tu conexión o escribe los ítems a mano.'})};document.head.append(s)});
+const say=t=>{busyMsg=t;const b=document.getElementById('busy');if(b)b.textContent=t};
+async function readHere(file){
+ say('Preparando el lector…');await loadTess();
+ const img=await toThumb(file,2200,.92);
+ if(!img)throw {message:'No se pudo abrir esa imagen. Prueba con una foto JPG o PNG.'};
+ let w;
+ try{
+  w=await Tesseract.createWorker('spa',1,{logger:m=>say(m.status==='recognizing text'?`Leyendo la factura… ${Math.round(m.progress*100)}%`:'Preparando el lector…')});
+  await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+  const {data}=await w.recognize(img,{rotateAuto:true});
+  return parseTicket(data.text||'');
+ }catch{throw {message:'No se pudo leer la foto en este navegador. Escribe los ítems a mano.'}}
+ finally{w?.terminate()}
+}
+function useReading(out){
+ if(!out||!Array.isArray(out.items)||!out.items.length)throw {message:'No encontré ítems en la foto. Intenta con una foto más cerca, derecha y con buena luz, o escríbelos a mano.'};
+ S.cur=/^[A-Z]{3}$/.test(out.moneda)?out.moneda:'COP';
+ setItems(out.items);
+ S.tax=+out.impuestos||0;
+ if(+out.propina>0){S.tipMode='fac';S.tipAmt=+out.propina}
+ S.note=out.mal?`La factura dice ${fmt(out.mal)} y estos ítems suman ${fmt(subtotal())}. Revisa si falta o sobra algo.`:typeof out.nota==='string'?out.nota.slice(0,200):inClaude?'':'Lectura automática: revisa los nombres y los precios antes de seguir.';
+ busy=false;go('items');
+}
+
+async function readPhoto(file){
+ errMsg='';busy=true;busyMsg='';
+ thumb=await toThumb(file,600,.7).then(b=>b?URL.createObjectURL(b):'').catch(()=>'');
+ render();
+ try{
+  if(!inClaude){useReading(await readHere(file));return}
+  if(!sample)sample=await window.claude.use('sample');
+  if(!sample)throw {message:'Aquí no se puede leer la foto. Escribe los ítems a mano.'};
+  const lim=await sample.limits?.();
+  if(lim&&!lim.images)throw {message:'Esta vista no permite enviar imágenes. Escribe los ítems a mano.'};
+  const img=await toThumb(file,1600,.85);
+  if(!img)throw {message:'No se pudo abrir esa imagen. Prueba con una foto JPG o PNG.'};
+  const out=await sample.json(`Eres un lector de facturas de restaurante. Lee la imagen y devuelve SOLO un objeto JSON con esta forma:
+{"moneda":"COP","items":[{"nombre":"Bandeja paisa","cantidad":1,"precioUnitario":38000,"categoria":"plato"}],"impuestos":0,"propina":0,"total":0,"nota":""}
+Reglas:
+- categoria es "plato", "bebida", "postre" u "otro" (entradas y acompañamientos cuentan como plato).
+- precioUnitario es el precio de UNA unidad, como número sin separadores; si la factura solo muestra el total de la línea, divídelo por la cantidad.
+- impuestos: solo si se SUMAN aparte al subtotal (IVA, impoconsumo); si ya están incluidos en los precios, 0.
+- propina: el valor de propina o servicio que aparezca (sugerida o cobrada); si no hay, 0.
+- moneda: código ISO (COP si los precios parecen pesos colombianos).
+- nota: una frase corta en español si algo no se pudo leer bien; si todo está claro, "".
+- No incluyas subtotales, totales ni descuentos como items.`,{images:[img],modelTier:'default'});
+  useReading(out);return;
+ }catch(e){
+  errMsg=e?.code==='not_granted'?'No se dio permiso para leer la foto. Puedes escribir los ítems a mano.':e?.code==='rate_limited'?'Demasiadas lecturas seguidas. Espera un momento e intenta otra vez.':(e?.message||'No se pudo leer la factura.');
+ }
+ busy=false;render();
+}
+function toThumb(file,max,q){return new Promise(res=>{const u=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res(b),'image/jpeg',q)};
+ im.onerror=()=>{URL.revokeObjectURL(u);res(null)};im.src=u})}
+
+app.addEventListener('click',async e=>{
+ const t=e.target.closest('button');if(!t)return;
+ if(t.dataset.go){if(t.dataset.go==='cuentas'&&!S.items.length)return;go(t.dataset.go);return}
+ if(t.dataset.pick){const id=t.dataset.pick,a=S.assign[id]||(S.assign[id]=[]),k=a.indexOf(S.p);k<0?a.push(S.p):a.splice(k,1);
+  const y=scrollY;render();scrollTo({top:y});document.querySelector(`[data-pick="${id}"]`)?.focus({preventScroll:true});return}
+ if(t.dataset.pct){S.tipPct=+t.dataset.pct;render();return}
+ const a=t.dataset.a;
+ if(a==='demo'){S.cur='COP';setItems(SAMPLE.items);S.note='Factura de ejemplo.';go('items')}
+ else if(a==='manual'){S.cur='COP';setItems([]);S.items.push({id:S.uid++,name:'',price:0,cat:'plato'});go('items')}
+ else if(a==='add'){S.items.push({id:S.uid++,name:'',price:0,cat:'plato'});render();const l=app.querySelectorAll('.it input[data-f=name]');l[l.length-1]?.focus()}
+ else if(a==='del'){const id=+t.closest('.it').dataset.id;S.items=S.items.filter(x=>x.id!==id);delete S.assign[id];render()}
+ else if(a==='minus'&&S.n>1){S.n--;fixAssign();render()}
+ else if(a==='plus'&&S.n<30){S.n++;render()}
+ else if(a==='start'){S.p=0;go(equal()?'propina':'persona')}
+ else if(a==='prev'){S.p>0?(S.p--,go('persona')):go('cuentas')}
+ else if(a==='next'){S.p<S.n-1?(S.p++,go('persona')):go('propina')}
+ else if(a==='back'){S.p=S.n-1;go(equal()?'cuentas':'persona')}
+ else if(a==='splitfree'){for(const x of S.items)if(!(S.assign[x.id]||[]).length)S.assign[x.id]=Array.from({length:S.n},(_,i)=>i);render()}
+ else if(a==='copy'){try{await navigator.clipboard.writeText(summaryText());t.textContent='¡Copiado!'}catch{t.textContent='No se pudo copiar'}setTimeout(()=>t.textContent='Copiar resumen',1800)}
+ else if(a==='reset'){S=fresh();thumb='';go('foto')}
+});
+function fixAssign(){for(const k in S.assign)S.assign[k]=S.assign[k].filter(i=>i<S.n)}
+app.addEventListener('change',e=>{const t=e.target;
+ if('file' in t.dataset){if(t.files[0])readPhoto(t.files[0]);return}
+ if(t.name==='md'){S.mode=t.value;render();app.querySelector('[name=md]:checked')?.focus();return}
+ if(t.name==='tm'){S.tipMode=t.value;render();return}
+ if(t.name==='ts'){S.tipSplit=t.value;save();return}
+ if(t.dataset.f){const x=S.items.find(i=>i.id==t.closest('.it').dataset.id);if(!x)return;
+  if(t.dataset.f==='price'){x.price=num(t.value);t.value=x.price}else x[t.dataset.f]=t.value;
+  const st=document.getElementById('st');if(st)st.textContent=fmt(subtotal());save()}
+});
+app.addEventListener('input',e=>{const t=e.target;
+ if(t.dataset.name!=null){S.names[+t.dataset.name]=t.value;save()}
+ if(t.dataset.g){S[t.dataset.g]=num(t.value);if(t.dataset.g==='tipPct')app.querySelectorAll('[data-pct]').forEach(b=>b.classList.toggle('on',+b.dataset.pct===S.tipPct));
+  const v=document.getElementById('tipv');if(v)v.textContent=fmt(tipTotal());save()}
+});
+const drop=()=>document.getElementById('drop');
+app.addEventListener('dragover',e=>{if(drop()){e.preventDefault()}});
+app.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(drop()&&f&&/^image\//.test(f.type)){e.preventDefault();readPhoto(f)}});
+
+function save(){try{localStorage.setItem('divide-cuenta',JSON.stringify(S))}catch{}}
+const h=window.claude?.hot;
+h?.snapshot?.(()=>S);
+function start(d){
+ let st=d&&d.step?d:null;
+ if(!st){try{st=JSON.parse(localStorage.getItem('divide-cuenta')||'null')}catch{}}
+ S=Object.assign(fresh(),st||{});
+ if(S.step==='foto'||!S.items.length)S.step='foto';
+ render();
+}
+h?.ready?h.ready(start):start(h?.data??{});
+}
+</script>
+</body>
+</html>

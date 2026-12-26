@@ -3,9 +3,9 @@
 App web para dividir la cuenta de un restaurante desde el celular.
 
 1. Toma una foto de la factura, elige una imagen o escribe los ítems a mano.
-2. Revisa los platos y los precios leídos.
+2. Revisa los platos y los precios leídos. Si un plato se compartió, pon entre cuántas personas (si no lo cambias, cuenta como de una sola).
 3. Elige entre cuántas cuentas se divide y cómo:
-   - **Cada quien lo suyo:** cada cuenta marca sus platos, bebidas y postres. Lo que marcan varios se divide entre ellos.
+   - **Cada quien lo suyo:** cada cuenta marca sus platos, bebidas y postres. De lo compartido, cada quien paga solo su parte.
    - **Partes iguales:** el total se divide sin elegir platos.
 4. Agrega la propina (porcentaje, valor fijo o ninguna).
 5. Mira cuánto paga cada uno y copia el resumen.

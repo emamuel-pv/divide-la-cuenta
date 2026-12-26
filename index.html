@@ -60,6 +60,15 @@ input,select{font:16px Archivo,sans-serif;color:var(--ink);background:var(--pape
 .it select{grid-column:1;grid-row:2}
 .it .del{grid-column:3;grid-row:1;min-height:44px;padding:0;border:0;background:transparent;color:var(--mut);font-size:22px}
 .it input.p{text-align:right;grid-column:2/4;grid-row:2}
+.sh{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px}
+.sh small{display:block;color:var(--mut);font-size:13px}
+.num{display:flex;align-items:center;flex:none;border:1.5px solid var(--line);border-radius:10px}
+.num button{width:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink);font-size:22px}
+.num output{min-width:32px;text-align:center;font:700 18px "Space Mono",monospace}
+.sh.multi .num{background:var(--sel);border-color:var(--acc)}
+.pex{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-2px 0 12px;padding-left:12px;font-size:14px;color:var(--mut)}
+.pex>.lnk{min-height:36px;padding:4px 0;border:0;background:transparent;color:var(--mut);font-weight:500;font-size:14px;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.pick:disabled{opacity:.6}
 .tot{display:flex;justify-content:space-between;font-weight:700;padding:12px 0 0;font-size:18px}
 .stepper{display:flex;align-items:center;justify-content:center;gap:24px;margin:10px 0 20px}
 .stepper button{width:64px;height:64px;font-size:30px;border-radius:50%;padding:0}
@@ -133,13 +142,18 @@ const num=v=>{const s=String(v).replace(/[^\d.,-]/g,'');if(!s)return 0;
  return parseFloat(s.replace(/[.,]/g,''))||0};
 const name=i=>(S.names[i]||'').trim()||'Cuenta '+(i+1);
 const initial=i=>{const t=name(i);return /^Cuenta \d+$/.test(t)?String(i+1):t[0].toUpperCase()};
+// Cada plato se divide en x.sh partes; S.assign guarda qué cuenta tomó cada parte (puede repetirse)
+const taken=x=>S.assign[x.id]||[];
+const left=x=>x.sh-taken(x).length;
+const partsOf=(x,i)=>taken(x).filter(j=>j===i).length;
+const shareNote=x=>x.sh>1?`${fmt(x.price/x.sh)} cada una`:'Lo consumió una sola persona';
 const subtotal=()=>S.items.reduce((a,x)=>a+x.price,0);
 
 function setItems(list){
  Object.assign(S,{items:[],assign:{},tax:0,tipMode:'pct',tipPct:10,tipAmt:0,note:''});
  for(const it of list||[]){const q=Math.max(1,Math.round(+it.cantidad||1));const price=+it.precioUnitario||0;
   const cat=CATS[it.categoria]?it.categoria:'otro';
-  for(let k=0;k<q;k++)S.items.push({id:S.uid++,name:String(it.nombre||'Ítem')+(q>1?` (${k+1}/${q})`:''),price,cat})}
+  for(let k=0;k<q;k++)S.items.push({id:S.uid++,name:String(it.nombre||'Ítem')+(q>1?` (${k+1}/${q})`:''),price,cat,sh:1})}
 }
 
 const steps=()=>['foto','items','cuentas',...(equal()?[]:['persona']),'propina','resumen'];
@@ -169,7 +183,7 @@ foto:()=>`
 
 items:()=>`
  <h2>2. Revisa la factura</h2>
- <p class="sub">Corrige lo que se haya leído mal. Cada unidad sale aparte para que se pueda repartir.</p>
+ <p class="sub">Corrige lo que se haya leído mal. Si un plato se compartió, pon entre cuántas personas.</p>
  ${S.note?`<div class="msg">${esc(S.note)}</div>`:''}
  <div class="items">${S.items.map(x=>`
   <div class="it" data-id="${x.id}">
@@ -177,6 +191,8 @@ items:()=>`
    <input aria-label="Precio" class="p mono" inputmode="decimal" value="${x.price}" data-f="price">
    <button class="del" data-a="del" aria-label="Quitar ${esc(x.name)}">✕</button>
    <select aria-label="Categoría" data-f="cat">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===x.cat?'selected':''}>${v}</option>`).join('')}</select>
+   <div class="sh ${x.sh>1?'multi':''}"><span>¿Entre cuántas personas?<small>${shareNote(x)}</small></span>
+    <span class="num"><button data-a="shm" aria-label="Una persona menos en ${esc(x.name)}">−</button><output>${x.sh}</output><button data-a="shp" aria-label="Una persona más en ${esc(x.name)}">+</button></span></div>
   </div>`).join('')||'<p class="sub">Todavía no hay nada. Agrega los ítems.</p>'}</div>
  <div class="row" style="margin-top:12px"><button class="ghost small" data-a="add">+ Agregar ítem</button></div>
  <label class="f" for="tax">Impuestos aparte (si la factura los suma al final)</label>
@@ -196,28 +212,31 @@ cuentas:()=>`
  <div class="nav"><button class="ghost" data-go="items">Atrás</button><button data-a="start">${equal()?'Ir a la propina':'Empezar a repartir'}</button></div>`,
 
 persona:()=>{
- const i=S.p,mine=S.items.filter(x=>(S.assign[x.id]||[]).includes(i));
- const tot=mine.reduce((a,x)=>a+x.price/S.assign[x.id].length,0);
- const free=S.items.filter(x=>!(S.assign[x.id]||[]).length).length;
+ const i=S.p;
+ const tot=S.items.reduce((a,x)=>a+x.price*partsOf(x,i)/x.sh,0);
+ const free=S.items.filter(x=>left(x)>0).length;
  const groups=Object.keys(CATS).map(c=>[c,S.items.filter(x=>x.cat===c)]).filter(g=>g[1].length);
  return `
  <div class="person"><div class="av">${esc(initial(i))}</div><div><h2 style="margin:0">${esc(name(i))}</h2><span class="sub">Cuenta ${i+1} de ${S.n}</span></div></div>
- <p class="sub" style="margin-top:8px">¿Qué platos, bebidas y postres consumió? Si dos o más marcan lo mismo, se divide entre ellos.</p>
+ <p class="sub" style="margin-top:8px">¿Qué platos, bebidas y postres consumió? De lo compartido solo se le suma su parte.</p>
  ${groups.map(([c,l])=>`<div class="cat">${CATS[c]}<small>${l.filter(x=>(S.assign[x.id]||[]).includes(i)).length} elegidos</small></div>
-  ${l.map(x=>{const a=S.assign[x.id]||[],on=a.includes(i),oth=a.filter(j=>j!==i);
-   return `<button class="pick ${on?'on':''}" data-pick="${x.id}" aria-pressed="${on}"><span class="ck">${on?'✓':''}</span>
-    <span>${esc(x.name)}${oth.length?`<span class="who">${on?'Compartido con':'Ya lo marcó'} ${esc(oth.map(name).join(', '))}</span>`:''}</span>
-    <span class="pr">${fmt(on?x.price/a.length:x.price)}</span></button>`}).join('')}`).join('')}
- <div class="bar"><span>${esc(name(i))} lleva</span><span class="mono">${fmt(tot)}</span></div>
- <p class="sub" style="margin:6px 0 0">${free?`Quedan ${free} ítem${free>1?'s':''} sin dueño.`:'Todo está asignado.'}</p>
+  ${l.map(x=>{const c=partsOf(x,i),on=c>0,lf=left(x),full=!on&&lf<=0,oth=[...new Set(taken(x))].filter(j=>j!==i).map(name).join(', ');
+   const who=[x.sh>1?`Entre ${x.sh} personas${lf>0?` · falta${lf>1?'n':''} ${lf} por marcar`:''}`:'',oth?`${on?'Con':'Ya lo marcó'} ${oth}`:''].filter(Boolean);
+   return `<button class="pick ${on?'on':''}" data-pick="${x.id}" aria-pressed="${on}" ${full?'disabled':''}><span class="ck">${on?'✓':''}</span>
+    <span>${esc(x.name)}${who.map(w=>`<span class="who">${esc(w)}</span>`).join('')}</span>
+    <span class="pr">${fmt(x.price*Math.max(1,c)/x.sh)}</span></button>
+    ${full?`<div class="pex"><button class="lnk" data-more="${x.id}">${esc(name(i))} también comió: dividir entre ${x.sh+1}</button></div>`:''}
+    ${on&&x.sh>1&&(c>1||lf>0)?`<div class="pex"><span>Partes que paga ${esc(name(i))}</span><span class="num"><button data-part="-1" data-id="${x.id}" aria-label="Una parte menos">−</button><output>${c}</output><button data-part="1" data-id="${x.id}" aria-label="Una parte más" ${lf>0?'':'disabled'}>+</button></span></div>`:''}`}).join('')}`).join('')} <div class="bar"><span>${esc(name(i))} lleva</span><span class="mono">${fmt(tot)}</span></div>
+ <p class="sub" style="margin:6px 0 0">${free?`Queda${free>1?'n':''} ${free} ítem${free>1?'s':''} por completar.`:'Todo está asignado.'}</p>
  <div class="nav"><button class="ghost" data-a="prev">Atrás</button><button data-a="next">${i<S.n-1?'Siguiente: '+esc(name(i+1)):'Ir a la propina'}</button></div>`},
 
 propina:()=>{
- const free=equal()?[]:S.items.filter(x=>!(S.assign[x.id]||[]).length);
+ const free=equal()?[]:S.items.filter(x=>!taken(x).length),part=equal()?[]:S.items.filter(x=>taken(x).length&&left(x)>0);
  return `
  <h2>${equal()?4:5}. Propina</h2>
  <p class="sub">${equal()?'Elige cómo calcularla. También se divide en partes iguales.':'Elige cómo calcularla y cómo repartirla.'}</p>
  ${free.length?`<div class="msg err">Hay ${free.length} ítem${free.length>1?'s':''} sin dueño (${esc(free.slice(0,3).map(x=>x.name).join(', '))}${free.length>3?'…':''}). <div class="row" style="margin-top:8px"><button class="small" data-a="splitfree">Dividirlos entre todos</button><button class="small ghost" data-a="back">Volver a repartir</button></div></div>`:''}
+ ${part.length?`<div class="msg err">Falta gente por marcar en: ${esc(part.map(x=>`${x.name} (${taken(x).length} de ${x.sh})`).join(', '))}. <div class="row" style="margin-top:8px"><button class="small" data-a="fitpart">Dividir solo entre quienes lo marcaron</button><button class="small ghost" data-a="back">Volver a repartir</button></div></div>`:''}
  <div class="seg" role="radiogroup" aria-label="Tipo de propina">
   ${[['pct','Porcentaje'],['fac','Valor fijo'],['no','Sin propina']].map(([k,v])=>`<label><input type="radio" name="tm" value="${k}" ${S.tipMode===k?'checked':''}>${v}</label>`).join('')}
  </div>
@@ -252,10 +271,10 @@ resumen:()=>{
  <h2>6. Cuánto paga cada uno</h2>
  <p class="sub">Propina ${S.tipMode==='no'?'no incluida':S.tipSplit==='prop'?'repartida según el consumo':'repartida en partes iguales'}${S.tax?'; impuestos según el consumo':''}.</p>
  ${R.people.map(p=>`<div class="sum"><h3><span>${esc(p.name)}</span><span class="mono">${fmt(p.total)}</span></h3>
-  <ul>${p.lines.map(l=>`<li><span>${esc(l.name)}${l.n>1?` ÷${l.n}`:''}</span><span class="mono">${fmt(l.v)}</span></li>`).join('')}
+  <ul>${p.lines.map(l=>`<li><span>${esc(l.name)}${l.c>1?` (${l.c} de ${l.n} partes)`:l.n>1?` ÷${l.n}`:''}</span><span class="mono">${fmt(l.v)}</span></li>`).join('')}
   ${S.tax?`<li><span>Impuestos</span><span class="mono">${fmt(p.tax)}</span></li>`:''}
   ${p.tip?`<li><span>Propina</span><span class="mono">${fmt(p.tip)}</span></li>`:''}</ul></div>`).join('')}
- ${R.free?`<div class="msg err">Hay ${fmt(R.free)} en ítems sin dueño que no están en ninguna cuenta.</div>`:''}
+ ${R.free>.01?`<div class="msg err">Hay ${fmt(R.free)} sin asignar que no están en ninguna cuenta.</div>`:''}
  ${end}`}
 };
 
@@ -264,7 +283,7 @@ function calc(){
  const st=subtotal(),tip=tipTotal();
  if(equal()){const sub=st/S.n,tax=(S.tax||0)/S.n,t=tip/S.n;
   return {people:Array.from({length:S.n},(_,i)=>({name:name(i),lines:[],sub,tax,tip:t,total:sub+tax+t})),free:0,grand:st+(S.tax||0)+tip}}
- const people=Array.from({length:S.n},(_,i)=>{const lines=S.items.filter(x=>(S.assign[x.id]||[]).includes(i)).map(x=>({name:x.name,n:S.assign[x.id].length,v:x.price/S.assign[x.id].length}));
+ const people=Array.from({length:S.n},(_,i)=>{const lines=S.items.filter(x=>partsOf(x,i)).map(x=>({name:x.name,n:x.sh,c:partsOf(x,i),v:x.price*partsOf(x,i)/x.sh}));
   return {name:name(i),lines,sub:lines.reduce((a,l)=>a+l.v,0)}});
  const assigned=people.reduce((a,p)=>a+p.sub,0);
  for(const p of people){const share=assigned?p.sub/assigned:1/S.n;
@@ -536,27 +555,37 @@ function toThumb(file,max,q){return new Promise(res=>{const u=URL.createObjectUR
   c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res(b),'image/jpeg',q)};
  im.onerror=()=>{URL.revokeObjectURL(u);res(null)};im.src=u})}
 
+const redraw=id=>{const y=scrollY;render();scrollTo({top:y});document.querySelector(`[data-pick="${id}"]`)?.focus({preventScroll:true})};
 app.addEventListener('click',async e=>{
  const t=e.target.closest('button');if(!t)return;
  if(t.dataset.go){if(t.dataset.go==='cuentas'&&!S.items.length)return;go(t.dataset.go);return}
- if(t.dataset.pick){const id=t.dataset.pick,a=S.assign[id]||(S.assign[id]=[]),k=a.indexOf(S.p);k<0?a.push(S.p):a.splice(k,1);
-  const y=scrollY;render();scrollTo({top:y});document.querySelector(`[data-pick="${id}"]`)?.focus({preventScroll:true});return}
+ if(t.dataset.pick){const id=t.dataset.pick,x=S.items.find(o=>o.id==id);if(partsOf(x,S.p))S.assign[id]=taken(x).filter(j=>j!==S.p);else if(left(x)>0)S.assign[id]=[...taken(x),S.p];redraw(id);return}
+ if(t.dataset.more){const x=S.items.find(o=>o.id==t.dataset.more);x.sh++;S.assign[x.id]=[...taken(x),S.p];redraw(x.id);return}
+ if(t.dataset.part){const x=S.items.find(o=>o.id==t.dataset.id),a=[...taken(x)];if(+t.dataset.part>0){if(left(x)>0)a.push(S.p)}else a.splice(a.lastIndexOf(S.p),1);S.assign[x.id]=a;redraw(x.id);return}
  if(t.dataset.pct){S.tipPct=+t.dataset.pct;render();return}
  const a=t.dataset.a;
  if(a==='demo'){S.cur='COP';setItems(SAMPLE.items);S.note='Factura de ejemplo.';go('items')}
- else if(a==='manual'){S.cur='COP';setItems([]);S.items.push({id:S.uid++,name:'',price:0,cat:'plato'});go('items')}
- else if(a==='add'){S.items.push({id:S.uid++,name:'',price:0,cat:'plato'});render();const l=app.querySelectorAll('.it input[data-f=name]');l[l.length-1]?.focus()}
+ else if(a==='manual'){S.cur='COP';setItems([]);S.items.push({id:S.uid++,name:'',price:0,cat:'plato',sh:1});go('items')}
+ else if(a==='add'){S.items.push({id:S.uid++,name:'',price:0,cat:'plato',sh:1});render();const l=app.querySelectorAll('.it input[data-f=name]');l[l.length-1]?.focus()}
  else if(a==='del'){const id=+t.closest('.it').dataset.id;S.items=S.items.filter(x=>x.id!==id);delete S.assign[id];render()}
+ else if(a==='shm'||a==='shp'){const b=t.closest('.it'),x=S.items.find(o=>o.id==b.dataset.id);x.sh=Math.min(30,Math.max(1,x.sh+(a==='shp'?1:-1)));
+  if(left(x)<0)delete S.assign[x.id];
+  b.querySelector('.sh').classList.toggle('multi',x.sh>1);b.querySelector('.sh output').textContent=x.sh;b.querySelector('.sh small').textContent=shareNote(x);save()}
  else if(a==='minus'&&S.n>1){S.n--;fixAssign();render()}
  else if(a==='plus'&&S.n<30){S.n++;render()}
- else if(a==='start'){S.p=0;go(equal()?'propina':'persona')}
+ else if(a==='start'){S.p=0;
+  // Lo compartido entre tantas personas como cuentas hay ya sale marcado para todas
+  if(!equal())for(const x of S.items)if(x.sh>1&&x.sh===S.n&&!taken(x).length)S.assign[x.id]=everyone();
+  go(equal()?'propina':'persona')}
  else if(a==='prev'){S.p>0?(S.p--,go('persona')):go('cuentas')}
  else if(a==='next'){S.p<S.n-1?(S.p++,go('persona')):go('propina')}
  else if(a==='back'){S.p=S.n-1;go(equal()?'cuentas':'persona')}
- else if(a==='splitfree'){for(const x of S.items)if(!(S.assign[x.id]||[]).length)S.assign[x.id]=Array.from({length:S.n},(_,i)=>i);render()}
+ else if(a==='splitfree'){for(const x of S.items)if(!taken(x).length){x.sh=S.n;S.assign[x.id]=everyone()}render()}
+ else if(a==='fitpart'){for(const x of S.items)if(taken(x).length&&left(x)>0)x.sh=taken(x).length;render()}
  else if(a==='copy'){try{await navigator.clipboard.writeText(summaryText());t.textContent='¡Copiado!'}catch{t.textContent='No se pudo copiar'}setTimeout(()=>t.textContent='Copiar resumen',1800)}
  else if(a==='reset'){S=fresh();thumb='';go('foto')}
 });
+function everyone(){return Array.from({length:S.n},(_,i)=>i)}
 function fixAssign(){for(const k in S.assign)S.assign[k]=S.assign[k].filter(i=>i<S.n)}
 app.addEventListener('change',e=>{const t=e.target;
  if('file' in t.dataset){if(t.files[0])readPhoto(t.files[0]);return}
@@ -564,7 +593,7 @@ app.addEventListener('change',e=>{const t=e.target;
  if(t.name==='tm'){S.tipMode=t.value;render();return}
  if(t.name==='ts'){S.tipSplit=t.value;save();return}
  if(t.dataset.f){const x=S.items.find(i=>i.id==t.closest('.it').dataset.id);if(!x)return;
-  if(t.dataset.f==='price'){x.price=num(t.value);t.value=x.price}else x[t.dataset.f]=t.value;
+  if(t.dataset.f==='price'){x.price=num(t.value);t.value=x.price;t.closest('.it').querySelector('.sh small').textContent=shareNote(x)}else x[t.dataset.f]=t.value;
   const st=document.getElementById('st');if(st)st.textContent=fmt(subtotal());save()}
 });
 app.addEventListener('input',e=>{const t=e.target;
@@ -583,6 +612,7 @@ function start(d){
  let st=d&&d.step?d:null;
  if(!st){try{st=JSON.parse(localStorage.getItem('divide-cuenta')||'null')}catch{}}
  S=Object.assign(fresh(),st||{});
+ for(const x of S.items)x.sh=x.sh||Math.max(1,(S.assign[x.id]||[]).length); // cuentas guardadas antes de este campo
  if(S.step==='foto'||!S.items.length)S.step='foto';
  render();
 }

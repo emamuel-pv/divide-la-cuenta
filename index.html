@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Divide la cuenta</title>
 <meta name="claude:search" content="App para dividir la cuenta de un restaurante: tomas una foto de la factura, la app lee los platos y precios, eliges cuántas cuentas habrá y cada persona marca sus platos, bebidas y postres, o todo se divide en partes iguales. La propina y los impuestos se reparten y al final ves cuánto paga cada uno. Parece un tiquete de papel sobre un fondo rojo tomate; también sirve como calculadora de cuenta dividida o split bill.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-title" content="Divide">
+<meta name="theme-color" content="#d9432b">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -50,9 +56,10 @@ input,select{font:16px Archivo,sans-serif;color:var(--ink);background:var(--pape
 .thumb{max-width:100%;max-height:220px;border-radius:8px;display:block;margin:0 auto 12px}
 .items{display:grid;gap:8px}
 .it{display:grid;grid-template-columns:minmax(0,1fr) 110px 44px;gap:6px;align-items:center;padding-bottom:8px;border-bottom:1px dashed var(--line)}
-.it select{grid-column:1/2}
+.it input[data-f=name]{grid-column:1/3;grid-row:1}
+.it select{grid-column:1;grid-row:2}
 .it .del{grid-column:3;grid-row:1;min-height:44px;padding:0;border:0;background:transparent;color:var(--mut);font-size:22px}
-.it input.p{text-align:right}
+.it input.p{text-align:right;grid-column:2/4;grid-row:2}
 .tot{display:flex;justify-content:space-between;font-weight:700;padding:12px 0 0;font-size:18px}
 .stepper{display:flex;align-items:center;justify-content:center;gap:24px;margin:10px 0 20px}
 .stepper button{width:64px;height:64px;font-size:30px;border-radius:50%;padding:0}
@@ -269,67 +276,235 @@ function calc(){
 function summaryText(){const R=calc();
  return [equal()?`Cuenta dividida en ${S.n} partes iguales`:'Cuenta dividida','',...R.people.map(p=>`${p.name}: ${fmt(p.total)}`),'',`Total: ${fmt(R.grand)}`+(S.tipMode!=='no'?` (incluye propina de ${fmt(tipTotal())})`:'')].join('\n')}
 
-/* Lectura en el navegador (fuera de claude.ai) con Tesseract */
-const near=(a,b)=>Math.abs(a-b)<=Math.max(1,b*.01);
+/* Lector de fotos: PP-OCRv5 (PaddleOCR, Apache 2.0) con ONNX Runtime, todo en el navegador */
+const ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+const HF='https://huggingface.co/PaddlePaddle/';
+const DET=HF+'PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx';
+const REC=HF+'latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.';
+let ocr=null,ZOOM=40,AREA=1.5e6;
+// Descarga con avance; queda guardado en el dispositivo para la próxima vez
+async function getFile(url,onBytes){
+ let c=null;try{c=await caches.open('divide-lector-1');const h=await c.match(url);if(h)return new Uint8Array(await h.arrayBuffer())}catch{}
+ const r=await fetch(url);if(!r.ok)throw Error('descarga '+r.status);
+ const rd=r.body.getReader(),parts=[];let n=0;
+ for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;onBytes(value.length)}
+ const b=new Uint8Array(n);let o=0;for(const p of parts){b.set(p,o);o+=p.length}
+ try{await c?.put(url,new Response(b))}catch{}
+ return b}
+function readDict(yml){const out=[];let on=false;
+ for(const l of yml.split('\n')){if(/^\s*character_dict:/.test(l)){on=true;continue}if(!on)continue;
+  const m=l.match(/^\s*- (.*)$/);if(!m)break;let v=m[1];
+  if(/^'.*'$/.test(v))v=v.slice(1,-1).replace(/''/g,"'");else if(/^".*"$/.test(v))try{v=JSON.parse(v)}catch{}
+  out.push(v)}
+ return ['',...out,' ']}
+async function loadOcr(say){
+ if(ocr)return ocr;
+ if(!window.ort)await new Promise((ok,no)=>{const s=document.createElement('script');s.src=ORT+'ort.wasm.min.js';s.onload=ok;s.onerror=()=>{s.remove();no(Error('ort'))};document.head.append(s)});
+ ort.env.wasm.wasmPaths=ORT;ort.env.wasm.numThreads=1;
+ let got=0;const total=12.9e6,p=n=>{got+=n;say(`Descargando el lector (solo la primera vez)… ${Math.min(99,Math.round(got/total*100))}%`)};
+ const [d,r,y]=await Promise.all([getFile(DET,p),getFile(REC+'onnx',p),getFile(REC+'yml',p)]);
+ say('Preparando el lector…');
+ const o={executionProviders:['wasm']};
+ const det=await ort.InferenceSession.create(d,o),rec=await ort.InferenceSession.create(r,o);
+ return ocr={det,rec,dict:readDict(new TextDecoder().decode(y))}}
+
+const canvasOf=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const median=a=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+const breathe=()=>new Promise(r=>setTimeout(r));
+// Píxeles a tensor BGR normalizado
+function toTensor(cv,W,H,mean,std){const d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,n=W*H,f=new Float32Array(3*n);
+ for(let i=0;i<n;i++){f[i]=(d[i*4+2]/255-mean[0])/std[0];f[n+i]=(d[i*4+1]/255-mean[1])/std[1];f[2*n+i]=(d[i*4]/255-mean[2])/std[2]}
+ return f}
+// Encuentra los textos de una zona de la foto: cajas {cx,cy,w,h,a} en píxeles de la imagen original
+async function findText(img,k,z={x:0,y:0,w:img.width,h:img.height}){
+ const W=Math.max(32,Math.round(z.w*k/32)*32),H=Math.max(32,Math.round(z.h*k/32)*32);
+ const cv=canvasOf(W,H),x=cv.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(img,z.x,z.y,z.w,z.h,0,0,W,H);
+ const t=new ort.Tensor('float32',toTensor(cv,W,H,[.485,.456,.406],[.229,.224,.225]),[1,3,H,W]);
+ const res=await ocr.det.run({[ocr.det.inputNames[0]]:t}),p=res[ocr.det.outputNames[0]].data,kx=z.w/W,ky=z.h/H,st=new Int32Array(W*H);
+ // Manchas de texto con probabilidad mayor a th dentro de los puntos dados
+ const blobs=(pts,th)=>{const seen=new Uint8Array(W*H),out=[];
+  for(const s of pts){if(seen[s]||p[s]<=th)continue;
+   let top=0,sum=0,sx=0,sy=0;st[top++]=s;seen[s]=1;const px=[];
+   while(top){const q=st[--top],qx=q%W,qy=(q-qx)/W;px.push(q);sum+=p[q];sx+=qx;sy+=qy;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=qx+dx,ny=qy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const m=ny*W+nx;if(!seen[m]&&p[m]>th){seen[m]=1;st[top++]=m}}}
+   const n=px.length;if(n<10||sum/n<.5)continue;
+   const mx=sx/n,my=sy/n;let a=0,b=0,c=0;for(const q of px){const dx=q%W-mx,dy=((q/W)|0)-my;a+=dx*dx;b+=dx*dy;c+=dy*dy}
+   const ang=.5*Math.atan2(2*b,a-c);
+   const ext=g=>{const cs=Math.cos(g),sn=Math.sin(g);let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;for(const q of px){const dx=q%W-mx,dy=((q/W)|0)-my,u=dx*cs+dy*sn,v=-dx*sn+dy*cs;if(u<u0)u0=u;if(u>u1)u1=u;if(v<v0)v0=v;if(v>v1)v1=v}return {cs,sn,u0,u1,v0,v1,w:u1-u0+1,h:v1-v0+1}};
+   out.push({px,mx,my,ang,ext,e:ext(ang),th})}
+  return out};
+ const all=new Int32Array(W*H);for(let i=0;i<all.length;i++)all[i]=i;
+ let out=blobs(all,.3);
+ const flat=o=>o.e.w>o.e.h*3&&Math.abs(o.ang)<.8,long=out.filter(flat),vert=out.filter(o=>o.e.w>o.e.h*3&&!flat(o));
+ const g=median(long.map(o=>o.ang)),mh=median(long.map(o=>o.e.h))||12;
+ // Renglones pegados quedan en una sola mancha alta: se separa subiendo el umbral
+ for(const th of [.45,.6,.75,.87])out=out.flatMap(o=>{if(o.ext(g).h<mh*1.9)return [o];const s=blobs(o.px,th);return s.length?s:[o]});
+ const boxes=out.map(o=>{const own=flat(o)&&Math.abs(o.ang-g)<.2,a=own?o.ang:g,e=own?o.e:o.ext(g),d=(1.5+Math.max(0,o.th-.3))*e.w*e.h/(2*(e.w+e.h));
+  const u=(e.u0+e.u1)/2,v=(e.v0+e.v1)/2;
+  return {cx:z.x+(o.mx+u*e.cs-v*e.sn+.5)*kx,cy:z.y+(o.my+u*e.sn+v*e.cs+.5)*ky,w:(e.w+2*d)*kx,h:(e.h+2*d)*ky,a,own}});
+ return {boxes,sideways:vert.length>long.length}}// Lee el texto de cada caja
+async function readText(img,boxes,onPart){
+ const H=48,list=boxes.map((b,i)=>({b,i,w:Math.min(1600,Math.max(24,Math.round(H*b.w/b.h)))})).sort((a,b)=>a.w-b.w),out=[];
+ const {rec,dict}=ocr;let done=0;
+ for(let s=0;s<list.length;){let e=s+1;while(e<list.length&&e-s<8&&list[e].w<=list[s].w*1.35+24)e++;
+  const part=list.slice(s,e),W=Math.max(48,Math.ceil(part[part.length-1].w/8)*8),N=part.length,data=new Float32Array(N*3*H*W);
+  part.forEach((o,j)=>{const cv=canvasOf(o.w,H),x=cv.getContext('2d',{willReadFrequently:true}),k=H/o.b.h;x.imageSmoothingQuality='high';
+   x.translate(o.w/2,H/2);x.scale(o.w/o.b.w,k);x.rotate(-o.b.a);x.translate(-o.b.cx,-o.b.cy);x.drawImage(img,0,0);
+   const f=toTensor(cv,o.w,H,[.5,.5,.5],[.5,.5,.5]);
+   for(let c=0;c<3;c++)for(let y=0;y<H;y++)data.set(f.subarray((c*H+y)*o.w,(c*H+y+1)*o.w),((j*3+c)*H+y)*W)});
+  const r=await rec.run({[rec.inputNames[0]]:new ort.Tensor('float32',data,[N,3,H,W])}),t=r[rec.outputNames[0]],[,T,C]=t.dims,p=t.data;
+  part.forEach((o,j)=>{let txt='',prev=0,cs=0,cn=0;for(let q=0;q<T;q++){let m=0,v=-1;const off=(j*T+q)*C;for(let c=0;c<C;c++)if(p[off+c]>v){v=p[off+c];m=c}
+    if(m&&m!==prev){txt+=dict[m]??'';cs+=v;cn++}prev=m}
+   out[o.i]={...o.b,t:txt.trim(),c:cn?cs/cn:0}});
+  done+=N;onPart?.(done/list.length);await breathe();s=e}
+ return out}
+const turn=(img,q)=>{const s=q%2,c=canvasOf(s?img.height:img.width,s?img.width:img.height),x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(q*Math.PI/2);x.drawImage(img,-img.width/2,-img.height/2);return c};
+async function readImage(img,say){
+ say('Buscando los textos…');await breathe();
+ const fit=im=>Math.min(1.5,1280/Math.max(im.width,im.height));
+ let f=await findText(img,fit(img));
+ const sure=async(im,bs)=>{const l=[...bs].sort((a,b)=>b.w/b.h-a.w/a.h).slice(0,8),r=await readText(im,l);return r.reduce((a,x)=>a+x.c*Math.min(1,x.t.length/3),0)/Math.max(1,r.length)};
+ // Foto de lado o de cabeza: se prueba cada giro y queda el que mejor se lee
+ let best=f.sideways?0:await sure(img,f.boxes);
+ if(best<.8&&f.boxes.length>2){const base=img;for(const q of f.sideways?[1,3]:[2]){const im=turn(base,q),g=await findText(im,fit(im)),s=await sure(im,g.boxes);if(s>best+.05){best=s;img=im;f=g}}}
+ // Segunda pasada: solo la zona con texto, ampliada hasta que la letra se vea grande
+ if(f.boxes.length>2){const b=f.boxes,h=median(b.map(o=>o.h)),m=h*1.5,lo=v=>Math.max(0,Math.floor(v));
+  const x=lo(Math.min(...b.map(o=>o.cx-o.w/2))-m),y=lo(Math.min(...b.map(o=>o.cy-o.h))-m),z={x,y,w:Math.min(img.width,Math.max(...b.map(o=>o.cx+o.w/2))+m)-x,h:Math.min(img.height,Math.max(...b.map(o=>o.cy+o.h))+m)-y};
+  const k=Math.min(ZOOM/h,Math.sqrt(AREA/(z.w*z.h)),2.5);
+  if(k>fit(img)*1.15){const g=await findText(img,k,z);if(g.boxes.length>=f.boxes.length*.7)f=g}}
+ const r=await readText(img,f.boxes,q=>say(`Leyendo la factura… ${Math.round(q*100)}%`));
+ return r.filter(b=>b.t&&b.c>.5)}// Junta las cajas en renglones, siguiendo la inclinación (y la perspectiva) del papel
+function toRows(bs){
+ if(!bs.length)return [];
+ const L=bs.filter(b=>b.own&&b.w>b.h*3);let m=median(bs.map(b=>b.a)),q=0,yc=median(bs.map(b=>b.cy)),xc=median(bs.map(b=>b.cx));
+ if(L.length>=6){for(let it=0;it<2;it++){let sw=0,sy=0,sa=0,yy=0,ya=0;for(const b of L){const r=Math.abs(b.a-(m+q*(b.cy-yc)));if(it&&r>.05)continue;const w=Math.min(b.w/b.h,12),y=b.cy-yc;sw+=w;sy+=w*y;sa+=w*b.a;yy+=w*y*y;ya+=w*y*b.a}
+   const D=sw*yy-sy*sy;if(sw&&D>1e-6){q=(sw*ya-sy*sa)/D;m=(sa-q*sy)/sw}}}
+ const P=bs.map(b=>({...b,y:b.cy-Math.tan(m+q*(b.cy-yc))*(b.cx-xc),x0:b.cx-b.w/2,x1:b.cx+b.w/2})).sort((a,b)=>a.y-b.y),rows=[];
+ const mh=median(P.map(b=>b.h));
+ for(const b of P){let to=null,bd=1e9;for(const r of rows.slice(-4)){const d=Math.abs(r.y-b.y);if(d<Math.min(mh,Math.max(b.h,r.h))*.5&&d<bd&&!r.b.some(o=>Math.min(o.x1,b.x1)-Math.max(o.x0,b.x0)>.4*Math.min(o.w,b.w))){to=r;bd=d}}
+  if(to){to.b.push(b);to.y=to.b.reduce((s,o)=>s+o.y,0)/to.b.length;to.h=Math.max(to.h,b.h)}else rows.push({y:b.y,h:b.h,b:[b]})}
+ return rows.sort((a,b)=>a.y-b.y).map(r=>r.b.sort((a,b)=>a.x0-b.x0).map(o=>o.t))}
+
+/* De renglones a platos */
 const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const near=(a,b)=>Math.abs(a-b)<=Math.max(1,b*.005);
 function guessCat(n){n=plain(n);
  if(/pizza|sandwich|hamburguesa/.test(n))return 'plato';
  if(/postre|tres leches|helado|brownie|flan\b|torta|cheesecake|\bpie\b|tiramisu|natilla|arroz con leche|volcan|gelato|waffle|oblea|merengon/.test(n))return 'postre';
- if(/limonada|cerveza|gaseosa|\bjugo|\bagua\b|\bvino|coca.?cola|\bcola\b|\bte\b|\bcafe\b|\btinto\b|capuch|cappu|michelada|club colombia|aguila|poker|corona|sprite|malteada|batido|\bsoda|coctel|mojito|margarita|aguardiente|\bron\b|whisky|aromatica|refresco/.test(n))return 'bebida';
+ if(/limonada|cerveza|gaseosa|\bjugo|\bagua\b|\bvino|coca.?cola|\bcola\b|\bte\b|\bcafe\b|\btinto\b|capuch|cappu|michelada|club colombia|aguila|poker|corona|sprite|malteada|batido|\bsoda|coctel|mojito|margarita|aguardiente|\bron\b|whisky|aromatica|refresco|\bhit\b|postobon|bretana|heineken|sangria|latte|espresso|granizado|smoothie/.test(n))return 'bebida';
  return 'plato'}
-function parseTicket(txt){
- const END=/\$?\s*(\d{1,3}(?:[.,]\s?\d{3})+(?:[.,]\d{2})?|\d+[.,]\d{2}|\d{3,7})\s*[*A-Z]?\s*$/;
- let tax=0,tip=0,total=0,cents=0;const items=[];
- for(const raw of txt.split('\n')){
-  const l=raw.replace(/[|_~]+/g,' ').trim(),m=l.match(END);if(!m)continue;
-  const str=m[1].replace(/\s/g,''),v=num(str),p=plain(l);let rest=l.slice(0,m.index).trim();
-  if(!v||/[\d-]/.test(l[l.lastIndexOf(m[1])-1]||'')||/sub\s*-?\s*total|^base\b/.test(p))continue; // teléfonos y NIT no son precios
-  if(/total|a pagar/.test(p)){total=Math.max(total,v);continue}
-  if(/propina|servicio|\btip\b/.test(p)){tip=v;continue}
-  if(/\b(iva|impo\w*|impuestos?|inc|ico|tax)\b/.test(p)){tax+=v;continue}
-  if(/efectivo|cambio|tarjeta|recibido|\bnit\b|fecha|\bhora\b|\btel|\bcel|factura|\bmesa\b|meser|cajer|resoluc|autoriz|\bcalle\b|\bcll\b|\bcra\b|carrera|descuento|cufe|pedido|orden\b/.test(p))continue;
-  let unit=0;const m2=rest.match(END);if(m2){unit=num(m2[1].replace(/\s/g,''));rest=rest.slice(0,m2.index).trim()}
-  let q=1;const lead=rest.match(/^(\d{1,2})(?:[.,]0+)?\s*(?:x|un|und)?\.?\s+(?=\S)/i);if(lead){q=+lead[1]||1;rest=rest.slice(lead[0].length)}
-  if(unit&&unit<=v&&near(v/unit,Math.round(v/unit))&&v/unit<=50){q=Math.round(v/unit);rest=rest.replace(/\s+x?\s*\d{1,2}(?:[.,]0+)?$/i,'')}
-  const nm=rest.replace(/^\d{3,}\s+/,'').replace(/^[^\p{L}\d]+|[^\p{L}\d)]+$/gu,'');
-  if((nm.match(/\p{L}/gu)||[]).length<3)continue;
-  if(/[.,]\d{2}$/.test(str)&&v<1000)cents++;
-  items.push({nombre:nm,cantidad:q,precioUnitario:v/q,categoria:guessCat(nm)});
- }
- const sum=items.reduce((a,x)=>a+x.cantidad*x.precioUnitario,0);
- // El impuesto solo cuenta si se suma aparte para llegar al total
- if(tax&&!(total&&!near(sum,total)&&!near(sum+tip,total)&&(near(sum+tax,total)||near(sum+tax+tip,total))))tax=0;
- const ok=!total||[sum,sum+tax,sum+tip,sum+tax+tip].some(x=>near(x,total));
- return {moneda:/€|\beur\b/i.test(txt)?'EUR':items.length&&cents>items.length/2?'USD':'COP',items,impuestos:tax,propina:tip,mal:ok?0:total};
-}
-const TESS='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-const loadTess=()=>window.Tesseract?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src=TESS;s.onload=ok;s.onerror=()=>{s.remove();no({message:'No se pudo cargar el lector. Revisa tu conexión o escribe los ítems a mano.'})};document.head.append(s)});
+// Precio: 38.000 · 38,000.00 · $38000 · 12,50
+const MONEY='\\$?\\d{1,3}(?:[.,\']\\d{3})+(?:[.,]\\d{1,2})?|\\$?\\d+[.,]\\d{2}|\\$?\\d{3,7}';
+const isMoney=t=>new RegExp(`^(?:${MONEY})$`).test(t);
+// Corrige letras leídas dentro de números y une "38 .000", "$ 38.000"
+function tokens(cells){
+ const s=cells.map(c=>/^\D{0,2}\d{1,3}(?: \d{3})+$/.test(c)?c.replace(/(\d) (?=\d)/g,'$1.'):c).join('  ').replace(/[|_~]/g,' ').replace(/(\d)\s*([.,'])\s+(?=\d{3}(?!\d))/g,'$1$2').replace(/(\d)\s+([.,])(?=\d{3}(?!\d))/g,'$1$2').replace(/\$\s+(?=\d)/g,'$').replace(/\b(?:cop|rp|usd)\.?\s*(?=[\d$])/gi,'').replace(/@\s*(?=[\d$])/g,' ');
+ return s.split(/\s+/).filter(Boolean).map(t=>{t=t.replace(/^[^\w$(+-]+(?=\$?\d)/,'');t=t.replace(/^\(?\$?-\$?(?=\d{1,3}[.,]\d{3}|\d{4,})/,'');const d=(t.match(/\d/g)||[]).length;
+  if(d&&/^[$\dOoQDlISB.,']+$/.test(t)&&d>=t.replace(/[$.,']/g,'').length/2)t=t.replace(/[OoQD]/g,'0').replace(/[lI]/g,'1').replace(/S/g,'5').replace(/B/g,'8');
+  else if(/^\$?\d{1,3}[.,][0OoQD]{3}$/.test(t))t=t.replace(/[OoQD]/g,'0');
+  return t})}
+const SUB=/\bsub\s*-?\s*to?ta?l|\bsubt+l?\b|^\W*(?:suma\b|neto\b|base\b|valor base|(?:valor |total )?consumo\b|total (?:bruto|parcial|sin|antes)|venta (?:neta|bruta)|net sales|items?\s*:?\s*\d)/;
+const TOT=/\btotal|a pagar|gran t|\bttl\b|amount due/;
+const TIP=/propina|servicio(?! a dom)|\bserv\b|service|\btip\b|voluntari/;
+const TAX=/\biva\b|\bi\.v\.a|\bim?poc|\bimpto|impuest|\bimp\b|\binc\b|\bico\b|\btax\b|\bpb-?1\b|\bppn\b|\bvat\b/;
+const PAY=/efectivo|\bcash\b|\bcambio\b|\bchange\b|tarjeta|\bcard\b|credito|debito|\bvisa\b|mastercard|nequi|daviplata|bancolombia|transferencia|recibid|vuelt[ao]s?\b|\bpago|payment|cupon|coupon|descuento|discount|\bdisc\b|redondeo|rounding|\bsaldo|devuelt/;
+const JUNK=/\bnit\b|\bfecha|\bdate\b|\bhora\b|\btime\b|\btels?\b|telefono|\bcel\b|celular|\bfactura|\bmesa\s*[:#n\d]|\btable\s*[:#n\d]|\bmeser[oa]|\bcajer[oa]|cashier|resoluc|autoriz|\bcalle\s*\d|\bcll?\.?\s*\d|\bcra\.?\s*\d|\bkr\.?\s*\d|carrera\s*\d|\bcufe\b|\bcude\b|\bpedido\s*[:#n\d]|\borden\s*[:#n\d]|\border\s*[:#n\d]|comensal|\bpersonas\b|\bcliente\b|regimen|documento|\bc\.?c\.?\s*:?\s*\d{6}|www|http|\w@\w|gracias|vigencia|prefijo|consecutivo|\bcaja\s*[:#n\d]|\bturno\b|direccion|tarifa|\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}|\d{1,2}:\d{2}/;
+// Palabras clave leídas con una letra mal: "Sub Tofal", "TOTAI", "Propma"
+const KEYS=['subtotal','total','propina','servicio','impuesto','impoconsumo','efectivo','descuento','tarjeta'];
+const lev=(a,b)=>{let d=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const n=[i];for(let j=1;j<=b.length;j++)n[j]=Math.min(d[j]+1,n[j-1]+1,d[j-1]+(a[i-1]!==b[j-1]));d=n}return d[b.length]};
+const fixKeys=p=>p.replace(/[a-z0-9]{5,}/g,w=>/^\d+$/.test(w)?w:KEYS.find(k=>Math.abs(k.length-w.length)<2&&lev(w,k)<=(k.length>8?2:1))||w);
+const HEAD=/^(?:\W|cant\w*|can|ctd|qty|und?|unid\w*|desc\w*|producto?s?|prod|detalle|articulos?|items?|concepto|plu|cod\w*|ref\w*|precio|prec|p|vr|vlr|valor|val|v|importe|total|tot|unit\w*|subtotal|iva|imp\w*|%|#|\s)+$/;
+function parseRows(rows){
+ const lines=rows.map(r=>{let k=tokens(r);const p=fixKeys(plain(r.join(' ')));
+  // Códigos de impuesto o basura al final: "38.000 IC", "38.000 8%", "38.000 *"
+  let e=k.length;while(e>1&&!isMoney(k[e-1])&&(/^(?:\W{1,3}|[A-Za-z]{1,2}\d?|\d{1,2}[.,]?\d?%|%)$/.test(k[e-1]))&&k.slice(0,e-1).some(isMoney))e--;
+  k=k.slice(0,e);
+  let i=k.length;while(i>0&&(isMoney(k[i-1])||(i<k.length||i===k.length)&&/^(?:[x*@=]|\d{1,3}(?:[.,]0{1,3})?x?|x\d{1,2}|unds?|und?\.?)$/i.test(k[i-1])))i--;
+  let nums=k.slice(i),name=k.slice(0,i);
+  if(!nums.some(isMoney)){name=k;nums=[]}
+  const neg=/(?:^|\s)-\s*\$?\d{1,3}(?:[.,]\d{3})+|(?:^|\s)-\s*\$?\d{4,}|\d{3}-$/.test(r.join(' '))&&nums.length>0;
+  return {p,name:name.join(' '),nums,neg}});
+ // El valor es el último precio del renglón; un número chico al lado de uno en miles es impuesto o porcentaje
+ const amts=l=>{const a=l.nums.filter(isMoney).map(num);return a.some(x=>x>=1000)?a.filter(x=>x>=100):a};
+ const val=l=>amts(l).slice(-1)[0]||0;
+ // Los platos van antes del primer subtotal o total
+ let end=lines.length,sub=0,total=0,tip=0,tax=0;
+ const kind=l=>{if(!l.nums.length)return '';if(PAY.test(l.p))return 'pay';if(SUB.test(l.p))return 'sub';if(TOT.test(l.p))return 'tot';if(TIP.test(l.p))return 'tip';if(TAX.test(l.p))return 'tax';return ''};
+ lines.forEach((l,i)=>{const k=l.k=kind(l),v=val(l);
+  if((k==='sub'||k==='tot')&&v&&end===lines.length&&lines.slice(0,i).some(o=>!o.k&&!JUNK.test(o.p)&&val(o)))end=i;
+  if(k==='sub'&&!/base/.test(l.p))sub=sub||v;else if(k==='tot'&&!/item|articul|qty|cant/.test(l.p))total=Math.max(total,v);else if(k==='tip')tip=tip||v;else if(k==='tax')tax+=v});
+ const items=[];let pend='';
+ const clean=s=>s.replace(/^\s*\d{4,}\s+/,'').replace(/^[^\p{L}\d(]+|[^\p{L}\d)%]+$/gu,'').trim();
+ const letters=s=>(s.match(/\p{L}/gu)||[]).length;
+ const body=lines.slice(0,end);
+ for(let n=0;n<body.length;n++){const l=body[n];
+  if(l.k||l.neg||JUNK.test(l.p)||HEAD.test(l.p)&&!l.nums.length){pend='';continue}
+  let nm=l.name;
+  // Renglón solo con nombre: puede seguir en el siguiente ("Arroz con po" / "llo")
+  if(!l.nums.length){if(pend&&(/^[^\p{Lu}\d]/u.test(nm)||letters(nm)<=3))pend+=(letters(nm)?' ':'')+nm;else if(letters(nm)>=3)pend=nm;continue}
+  // "Impto:" o "Xx 10%" con valor son del resumen, no platos
+  if(/:\s*$/.test(nm)||/\d\s*%/.test(nm)&&!/100\s*%/.test(nm)&&letters(nm)<=5){pend='';continue}
+  nm=nm.replace(/\s+\(?\d{1,2}(?:[.,]\d+)?\s*%\)?$/,'').replace(/^(\W*\d*\s*)(?:pcs|pzas?|unds?|unid\w*|porc\w*)\.?$/i,'$1');
+  const v=val(l);if(!v){if(letters(nm)>=3)pend='';continue}
+  const joint=pend&&/\s(?:con|de|del|y|a|al|la|en|e|sin|para|c\/|\+|&)$/i.test(pend)&&letters(nm)>=2;
+  if(joint)nm=pend+' '+nm;
+  else if(letters(nm)<2){const nx=body[n+1];
+   // El nombre puede venir en el renglón de arriba o en el de abajo
+   if(!pend&&nx&&!nx.nums.length&&!nx.k&&!JUNK.test(nx.p)&&letters(nx.name)>=3){pend=nx.name;n++}
+   if(!pend)continue;nm=(/^\d{1,2}\b/.test(nm)?nm+' ':'')+pend}
+  pend='';
+  nm=nm.replace(/^[il|]\s+(?=\p{L}{2})/u,'1 ');
+  // Cantidad: al inicio del nombre, entre los números o por la división total / unitario
+  let q=0;const lead=nm.match(/^\W*(\d{1,2})(?:[.,]0{1,3})?\s*(?:x|unds?|un|und?\.|[.)])?\s*(?=[^\d\s.,%])/i);
+  if(lead&&(/\s$|x$/i.test(lead[0])||/^\d+[.)]?[A-ZÁÉÍÓÚÑ]/.test(nm))){q=+lead[1];nm=nm.slice(lead[0].length)}
+  const amt=amts(l),small=l.nums.filter(t=>!isMoney(t)||/^\d{1,2}[.,]0{2}$/.test(t)).map(t=>parseInt(t.replace(/^x/i,''))).find(n=>n>0)||0;
+  const mult=nm.match(/\s+x\s*(\d{1,2})$/i);if(mult&&!q){q=+mult[1];nm=nm.slice(0,mult.index)}
+  // "1 35.000" leído pegado como "135.000"
+  if(amt.length>1){const a=String(amt[amt.length-2]),b=String(v);if(a.length>b.length&&a.length<=b.length+2&&a.endsWith(b)){q=+a.slice(0,-b.length);amt.splice(-2,1);if(q>1)amt.push(v)}}
+  let sure=false;const u=amt.slice(0,-1).reverse().find(a=>a>0&&a<=v&&near(Math.round(v/a)*a,v)&&v/a<=60);
+  if(u){q=Math.round(v/u);sure=true}
+  else if(q&&small&&small!==q&&lead)nm+=' '+l.nums.filter(x=>!isMoney(x)).join(' ')
+  q=q||small||1;
+  nm=clean(nm);if(letters(nm)<2)continue;
+  items.push({nombre:nm,cantidad:q,total:v,sure:sure||q===1})}
+ // La suma contra el subtotal o el total de la factura ayuda a decidir lo dudoso
+ const top=Math.max(0,...items.map(x=>x.total));if(top>=1000)for(let i=items.length;i--;)if(items[i].total<100)items.splice(i,1);
+ const sum=a=>a.reduce((s,x)=>s+x.total,0),desc=lines.filter(l=>l.nums.length&&/descuento|discount|\bdisc\b|\bdcto\b|\b100\s*%/.test(l.p)).reduce((s,l)=>s+val(l),0),goals=[sub,total,total-tip,total-tax,total-tip-tax].filter(x=>x>0).flatMap(x=>desc?[x,x+desc]:[x]),hits=a=>goals.some(g=>near(sum(a),g));
+ let list=items;
+ if(goals.length&&!hits(list)){
+  const alt=[list.map(x=>x.sure?x:{...x,total:x.total*x.cantidad}),list.length>2?list.filter(x=>!goals.some(g=>near(x.total,g))):list,...(desc?[]:list.map((_,i)=>list.filter((_,j)=>j!==i)))];
+  list=alt.find(a=>a.length&&hits(a))||alt[1]}
+ const s=sum(list);
+ if(tax&&!(total&&!near(s,total)&&!near(s+tip,total)&&(near(s+tax,total)||near(s+tax+tip,total))))tax=0;
+ const ref=sub||total,ok=!goals.length||hits(list);
+ return {items:list.map(x=>({nombre:x.nombre,cantidad:x.cantidad,precioUnitario:x.total/x.cantidad,categoria:guessCat(x.nombre)})),impuestos:tax,propina:tip,descuento:desc,mal:ok?0:ref}}
+
 const say=t=>{busyMsg=t;const b=document.getElementById('busy');if(b)b.textContent=t};
+const toCanvas=(file,max)=>new Promise(res=>{const u=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=canvasOf(Math.round(im.width*k),Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c)};
+ im.onerror=()=>{URL.revokeObjectURL(u);res(null)};im.src=u});
 async function readHere(file){
- say('Preparando el lector…');await loadTess();
- const img=await toThumb(file,2200,.92);
+ const img=await toCanvas(file,3000);
  if(!img)throw {message:'No se pudo abrir esa imagen. Prueba con una foto JPG o PNG.'};
- let w;
- try{
-  w=await Tesseract.createWorker('spa',1,{logger:m=>say(m.status==='recognizing text'?`Leyendo la factura… ${Math.round(m.progress*100)}%`:'Preparando el lector…')});
-  await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
-  const {data}=await w.recognize(img,{rotateAuto:true});
-  return parseTicket(data.text||'');
- }catch{throw {message:'No se pudo leer la foto en este navegador. Escribe los ítems a mano.'}}
- finally{w?.terminate()}
-}
+ say('Preparando el lector…');
+ try{await loadOcr(say)}catch{throw {message:'No se pudo cargar el lector. Revisa tu conexión e intenta otra vez, o escribe los ítems a mano.'}}
+ let rows;
+ try{rows=toRows(await readImage(img,say))}catch{throw {message:'No se pudo leer la foto en este navegador. Escribe los ítems a mano.'}}
+ const out=parseRows(rows),big=Math.max(0,...out.items.map(x=>x.precioUnitario));
+ out.moneda=rows.flat().some(x=>/€/.test(x))?'EUR':big&&big<1000&&out.items.some(x=>x.precioUnitario%1)?'USD':'COP';
+ return out}
 function useReading(out){
  if(!out||!Array.isArray(out.items)||!out.items.length)throw {message:'No encontré ítems en la foto. Intenta con una foto más cerca, derecha y con buena luz, o escríbelos a mano.'};
  S.cur=/^[A-Z]{3}$/.test(out.moneda)?out.moneda:'COP';
  setItems(out.items);
  S.tax=+out.impuestos||0;
  if(+out.propina>0){S.tipMode='fac';S.tipAmt=+out.propina}
- S.note=out.mal?`La factura dice ${fmt(out.mal)} y estos ítems suman ${fmt(subtotal())}. Revisa si falta o sobra algo.`:typeof out.nota==='string'?out.nota.slice(0,200):inClaude?'':'Lectura automática: revisa los nombres y los precios antes de seguir.';
+ S.note=out.mal?`La factura dice ${fmt(out.mal)} y estos ítems suman ${fmt(subtotal())}. Revisa si falta o sobra algo.`:out.descuento?`La factura trae un descuento de ${fmt(out.descuento)} que no está aplicado aquí. Si quieres repartirlo, baja los precios.`:typeof out.nota==='string'?out.nota.slice(0,200):inClaude?'':'Lectura automática: revisa los nombres y los precios antes de seguir.';
  busy=false;go('items');
 }
 
 async function readPhoto(file){
- errMsg='';busy=true;busyMsg='';
+ errMsg='';busy=true;busyMsg='';thumb='';render();
  thumb=await toThumb(file,600,.7).then(b=>b?URL.createObjectURL(b):'').catch(()=>'');
  render();
  try{
@@ -349,7 +524,7 @@ Reglas:
 - propina: el valor de propina o servicio que aparezca (sugerida o cobrada); si no hay, 0.
 - moneda: código ISO (COP si los precios parecen pesos colombianos).
 - nota: una frase corta en español si algo no se pudo leer bien; si todo está claro, "".
-- No incluyas subtotales, totales ni descuentos como items.`,{images:[img],modelTier:'default'});
+- Cada plato, bebida o postre va en su propio item. No incluyas como items subtotales, totales, bases gravables, impuestos, propina, descuentos ni formas de pago.`,{images:[img],modelTier:'default'});
   useReading(out);return;
  }catch(e){
   errMsg=e?.code==='not_granted'?'No se dio permiso para leer la foto. Puedes escribir los ítems a mano.':e?.code==='rate_limited'?'Demasiadas lecturas seguidas. Espera un momento e intenta otra vez.':(e?.message||'No se pudo leer la factura.');

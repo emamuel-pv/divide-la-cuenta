@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Divide la cuenta</title>
+  <defs>
+    <path id="d" fill-rule="evenodd" d="M126 92H256C366 92 424 158 424 256S366 420 256 420H126ZM214 172V340H252C308 340 334 310 334 256S308 172 252 172Z"/>
+    <clipPath id="a"><path d="M0 0H512V236L460 276L408 236L356 276L304 236L252 276L200 236L148 276L96 236L0 276Z"/></clipPath>
+    <clipPath id="b"><path d="M0 512H512V236L460 276L408 236L356 276L304 236L252 276L200 236L148 276L96 236L0 276Z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="#d9432b"/>
+  <g transform="translate(20 -20)" fill="#fffdf8"><g clip-path="url(#a)"><use href="#d"/></g></g>
+  <g transform="translate(-20 24)" fill="#f2b631"><g clip-path="url(#b)"><use href="#d"/></g></g>
+</svg>

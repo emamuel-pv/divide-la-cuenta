@@ -12,7 +12,9 @@ App web para dividir la cuenta de un restaurante desde el celular.
 
 ## Cómo está hecha
 
-Todo está en `index.html`, sin instalación ni servidor. La foto se lee en el navegador con [Tesseract.js](https://github.com/naptha/tesseract.js), así que no sale del dispositivo. La primera lectura descarga el lector y necesita conexión.
+La app está en `index.html`, sin instalación ni servidor; los demás archivos son el ícono y los datos para agregarla a la pantalla de inicio.
+
+La foto se lee en el navegador con los modelos [PP-OCRv5 de PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (licencia Apache 2.0) y [ONNX Runtime Web](https://onnxruntime.ai), así que no sale del dispositivo. La primera lectura descarga los modelos (unos 13 MB, más el motor) desde Hugging Face y jsDelivr; después quedan guardados.
 
 La lectura automática puede equivocarse: revisa siempre los montos antes de pagar.
 

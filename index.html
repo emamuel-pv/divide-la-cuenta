@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Divide la cuenta</title>
 <meta name="claude:search" content="App para dividir la cuenta de un restaurante: tomas una foto de la factura, la app lee los platos y precios, eliges cuántas cuentas habrá y cada persona marca sus platos, bebidas y postres, o todo se divide en partes iguales. La propina y los impuestos se reparten y al final ves cuánto paga cada uno. Parece un tiquete de papel sobre un fondo rojo tomate; también sirve como calculadora de cuenta dividida o split bill.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -16,7 +16,7 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#d9432b,#3a120b);--paper:light-dark(#fffdf8,#1e1a17);--ink:light-dark(#1b1410,#f4ece4);--mut:light-dark(#6f625a,#b3a59b);--line:light-dark(#e6ddd3,#3b332d);--acc:#f2b631;--red:light-dark(#c2381f,#ff7a5c);--sel:light-dark(#fff1cc,#4a3a12)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0;touch-action:pan-x pan-y} /* deslizar sí, zoom no */
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
 header{max-width:620px;margin:0 auto;padding:28px 16px 10px;color:#fff}
 h1{font-size:clamp(32px,8vw,46px);line-height:1.05;margin:0;font-weight:800}
@@ -642,6 +642,9 @@ app.addEventListener('input',e=>{const t=e.target;
  if(t.dataset.g){S[t.dataset.g]=num(t.value);if(t.dataset.g==='tipPct')app.querySelectorAll('[data-pct]').forEach(b=>b.classList.toggle('on',+b.dataset.pct===S.tipPct));
   const v=document.getElementById('tipv');if(v)v.textContent=fmt(tipTotal());save()}
 });
+// El iPhone ignora user-scalable=no: el zoom con dos dedos se frena aquí
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});
 const drop=()=>document.getElementById('drop');
 app.addEventListener('dragover',e=>{if(drop()){e.preventDefault()}});
 app.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(drop()&&f&&/^image\//.test(f.type)){e.preventDefault();readPhoto(f)}});

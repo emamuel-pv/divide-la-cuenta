@@ -7,6 +7,7 @@ App web para dividir la cuenta de un restaurante desde el celular.
 3. Elige entre cuántas cuentas se divide y cómo:
    - **Cada quien lo suyo:** cada cuenta marca sus platos, bebidas y postres. De lo compartido, cada quien paga solo su parte.
    - **Partes iguales:** el total se divide sin elegir platos.
+   Si hay invitados, agrégalos y marca qué cuentas invitan a cada uno: lo suyo se divide entre esas cuentas.
 4. Agrega la propina (porcentaje, valor fijo o ninguna).
 5. Mira cuánto paga cada uno y copia el resumen.
 
